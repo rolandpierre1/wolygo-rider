@@ -72,7 +72,7 @@ class _ShopScreenState extends State<ShopScreen> {
                                   Text('${p['name']}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: text)),
                                   if ((p['cuisine'] ?? '').toString().isNotEmpty) Text('${p['cuisine']}', style: TextStyle(color: text.withOpacity(.7), fontSize: 13)),
                                   const SizedBox(height: 4),
-                                  Text('~${p['prep_minutes']} min', style: TextStyle(color: text.withOpacity(.7), fontSize: 12.5)),
+                                  Text('~${p['prep_minutes']} min · Livraison', style: TextStyle(color: text.withOpacity(.7), fontSize: 12.5)),
                                 ]),
                               ),
                             ),
