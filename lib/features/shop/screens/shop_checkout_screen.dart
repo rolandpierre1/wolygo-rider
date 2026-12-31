@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:ride_sharing_user_app/data/api_client.dart';
@@ -23,11 +24,51 @@ class _ShopCheckoutScreenState extends State<ShopCheckoutScreen> {
 
   ApiClient get _api => Get.find<ApiClient>();
   double get _subtotal => widget.cart.fold(0.0, (a, e) => a + (e['price'] as num).toDouble() * (e['qty'] as int));
-  double get _fee => ((widget.magasin['delivery_fee'] ?? 0) as num).toDouble();
+  double? _fee; // frais réel calculé par le serveur selon l'adresse
+  bool _quoting = false;
+  Timer? _debounce;
+  bool get _showFee => widget.magasin['show_fee'] == true || widget.magasin['show_fee'] == 1;
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _onAddressChanged(String _) {
+    _debounce?.cancel();
+    if (_fee != null) setState(() => _fee = null);
+    if (_address.text.trim().length < 5) return;
+    _debounce = Timer(const Duration(milliseconds: 1200), _quote);
+  }
+
+  Future<bool> _quote() async {
+    final addr = _address.text.trim();
+    if (addr.length < 5) return false;
+    setState(() => _quoting = true);
+    try {
+      final r = await _api.postData('/api/customer/shop/quote', {'partner_id': widget.magasin['id'], 'address': addr});
+      if (!mounted) return false;
+      if (r.statusCode == 200 && r.body is Map && r.body['fee'] is num && addr == _address.text.trim()) {
+        setState(() => _fee = (r.body['fee'] as num).toDouble());
+        return true;
+      }
+    } catch (_) {}
+    if (mounted) setState(() {});
+    return false;
+  }
 
   Future<void> _pay() async {
     if (_address.text.trim().length < 5) return showCustomSnackBar('Entre ton adresse de livraison.');
     if (_phone.text.trim().length < 7) return showCustomSnackBar('Entre ton numéro de téléphone.');
+    if (_fee == null) {
+      setState(() => _busy = true);
+      final ok = await _quote();
+      if (!mounted) return;
+      setState(() => _busy = false);
+      if (!ok) return showCustomSnackBar('Impossible de calculer le total. Vérifie ton adresse et réessaie.');
+      return showCustomSnackBar('Vérifie le total, puis appuie de nouveau sur Payer.');
+    }
     setState(() => _busy = true);
     final res = await _api.postData('/api/customer/shop/checkout', {
       'partner_id': widget.magasin['id'],
@@ -91,14 +132,19 @@ class _ShopCheckoutScreenState extends State<ShopCheckoutScreen> {
           ),
         const Divider(height: 24),
         Row(children: [Expanded(child: Text('Articles', style: style)), Text('${_subtotal.toStringAsFixed(2)} \$', style: style)]),
-        Row(children: [Expanded(child: Text('Livraison', style: style)), Text('${_fee.toStringAsFixed(2)} \$', style: style)]),
+        if (_showFee && _fee != null) Row(children: [Expanded(child: Text('Livraison', style: style)), Text('${_fee!.toStringAsFixed(2)} \$', style: style)]),
         const SizedBox(height: 4),
         Row(children: [
           Expanded(child: Text('Total', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: text))),
-          Text('${(_subtotal + _fee).toStringAsFixed(2)} \$', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white)),
+          if (_fee != null)
+            Text('${(_subtotal + _fee!).toStringAsFixed(2)} \$', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 17, color: Colors.white))
+          else if (_quoting)
+            const SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+          else
+            Text('Entre ton adresse', style: TextStyle(color: Colors.white70)),
         ]),
         const SizedBox(height: 18),
-        TextField(controller: _address, style: style, cursorColor: Colors.white, decoration: dec('Adresse de livraison')),
+        TextField(controller: _address, onChanged: _onAddressChanged, onEditingComplete: () { FocusScope.of(context).unfocus(); _quote(); }, style: style, cursorColor: Colors.white, decoration: dec('Adresse de livraison')),
         const SizedBox(height: 12),
         TextField(controller: _phone, style: style, cursorColor: Colors.white, keyboardType: TextInputType.phone, decoration: dec('Téléphone')),
         const SizedBox(height: 12),
